@@ -99,9 +99,9 @@ jobs:
           fi
           # android:label is @string/app_name; rename it in every locale.
           find MicMask-2.1.3/app/src/main/res -path '*/strings.xml' -type f \
-            -exec sed -i -E 's|(<string name="app_name">)[^<]*(</string>)|\1MicMask Anti Delay\2|' {} +
+            -exec sed -i -E 's|(<string name="app_name">)[^<]*(</string>)|\1FYVOICE\2|' {} +
           grep -rn 'name="app_name"' MicMask-2.1.3/app/src/main/res/values/strings.xml
-          if ! grep -q '<string name="app_name">MicMask Anti Delay</string>' MicMask-2.1.3/app/src/main/res/values/strings.xml; then
+          if ! grep -q '<string name="app_name">FYVOICE</string>' MicMask-2.1.3/app/src/main/res/values/strings.xml; then
             echo "::error::app_name rename did not apply"
             exit 1
           fi
@@ -158,7 +158,7 @@ jobs:
           name: MicMask anti-delay v2
           body: |
             MicMask v2.1.3 with the anti-delay patch applied.
-            This build uses applicationId com.taocrypt.micmask.anti and the label "MicMask Anti Delay", so it installs side by side with the official MicMask app; no uninstall needed.
+            This build uses applicationId com.taocrypt.micmask.anti and the label "FYVOICE", so it installs side by side with the official MicMask app; no uninstall needed.
           files: micmask-anti-delay.apk
           fail_on_unmatched_files: true
           overwrite_files: true
