@@ -78,28 +78,28 @@ jobs:
             exit 1
           fi
 
-      - name: Apply FYVOICE simple UI patch
+      - name: Apply FYVOICE v5 UI patch
         shell: bash
         run: |
           set -euo pipefail
-          SIMPLE_BASE="https://raw.githubusercontent.com/arya-12a/rika/micmask-anti-delay/overlay-simpel/app/src/main/kotlin/com/taocrypt/micmask"
-          apply_simple() {
+          V5_BASE="https://raw.githubusercontent.com/arya-12a/rika/micmask-anti-delay/overlay-v5/app/src/main/kotlin/com/taocrypt/micmask"
+          apply_v5() {
             local rel="$1"
             local target="MicMask-2.1.3/app/src/main/kotlin/com/taocrypt/micmask/$rel"
             if [ ! -f "$target" ]; then
               echo "::error::Target file not found in MicMask source: $target"
               exit 1
             fi
-            curl -fsSL "$SIMPLE_BASE/$rel" -o "/tmp/$(basename "$rel")"
+            curl -fsSL "$V5_BASE/$rel" -o "/tmp/$(basename "$rel")"
             if [ ! -s "/tmp/$(basename "$rel")" ]; then
-              echo "::error::Overlay file downloaded empty: $rel"
+              echo "::error::Overlay v5 file downloaded empty: $rel"
               exit 1
             fi
             cp "/tmp/$(basename "$rel")" "$target"
-            echo "Patched (simple) $target"
+            echo "Patched (v5) $target"
           }
-          apply_simple "MainViewModel.kt"
-          apply_simple "ui2/V2App.kt"
+          apply_v5 "MainViewModel.kt"
+          apply_v5 "ui2/V2App.kt"
 
       - name: Rename app identity for side-by-side install
         shell: bash
@@ -188,10 +188,10 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anti-delay-v4
-          name: FYVOICE simpel anti-delay v4
+          tag_name: anti-delay-v5
+          name: FYVOICE v5 profil lancar
           body: |
-            FYVOICE simpel: MicMask v2.1.3 with the anti-delay patch and the simple UI (no repository voice list). Small APK; base models are downloaded by the app, not bundled.
+            FYVOICE v5: MicMask v2.1.3 with the anti-delay patch and the simple UI (no repository voice list), smooth profile by default, headset monitor, Shizuku status in Indonesian. Small APK; base models are downloaded by the app, not bundled.
             This build uses applicationId com.taocrypt.micmask.anti and the label "FYVOICE", so it installs side by side with the official MicMask app; no uninstall needed.
           files: micmask-anti-delay.apk
           fail_on_unmatched_files: true
