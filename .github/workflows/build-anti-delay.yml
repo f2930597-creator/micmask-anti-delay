@@ -64,11 +64,25 @@ jobs:
           apply_patch "LiveRvc.kt" "$PATCH_BASE/LiveRvc.kt" "*/LiveRvc.kt"
           apply_patch "RvcDefaultPin.kt" "$PATCH_BASE/RvcDefaultPin.kt" "*/RvcDefaultPin.kt"
           apply_patch "InjectorService.kt" "$PATCH_BASE/inject/InjectorService.kt" "*/inject/InjectorService.kt"
+          # The patch file has an inline // comment that swallows the closing
+          # brace of the it.onConfig lambda (line 1886), which makes every
+          # class member after it a local declaration and breaks compilation
+          # (Unresolved reference 'ShellContext', Modifier 'private' is not
+          # applicable to 'local function', Missing '}'). Strip that comment
+          # so the slog(...) call and closing brace are code again.
+          INJECTOR="$(find MicMask-2.1.3 -path '*/inject/InjectorService.kt' -type f | head -n 1)"
+          sed -i 's|// Anti-delay patch: prebuffer +80 -> +40 ms ||' "$INJECTOR"
+          grep -n 'it.onConfig' "$INJECTOR"
+          if grep -q 'prebuffer +80' "$INJECTOR"; then
+            echo "::error::InjectorService.kt comment fix did not apply"
+            exit 1
+          fi
 
       - name: Build APK
         shell: bash
         run: |
           set -uo pipefail
+          set +e
           cd MicMask-2.1.3
           chmod +x ./gradlew
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -79,6 +93,7 @@ jobs:
           if [ "$release_status" -ne 0 ] || [ -z "$signed_release" ]; then
             echo "assembleRelease did not produce a signed release APK (exit $release_status); falling back to assembleDebug."
             ./gradlew assembleDebug --stacktrace
+            exit $?
           fi
 
       - name: Collect APK
