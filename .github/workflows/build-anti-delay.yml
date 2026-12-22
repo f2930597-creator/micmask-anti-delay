@@ -78,6 +78,29 @@ jobs:
             exit 1
           fi
 
+      - name: Apply FYVOICE simple UI patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIMPLE_BASE="https://raw.githubusercontent.com/arya-12a/rika/micmask-anti-delay/overlay-simpel/app/src/main/kotlin/com/taocrypt/micmask"
+          apply_simple() {
+            local rel="$1"
+            local target="MicMask-2.1.3/app/src/main/kotlin/com/taocrypt/micmask/$rel"
+            if [ ! -f "$target" ]; then
+              echo "::error::Target file not found in MicMask source: $target"
+              exit 1
+            fi
+            curl -fsSL "$SIMPLE_BASE/$rel" -o "/tmp/$(basename "$rel")"
+            if [ ! -s "/tmp/$(basename "$rel")" ]; then
+              echo "::error::Overlay file downloaded empty: $rel"
+              exit 1
+            fi
+            cp "/tmp/$(basename "$rel")" "$target"
+            echo "Patched (simple) $target"
+          }
+          apply_simple "MainViewModel.kt"
+          apply_simple "ui2/V2App.kt"
+
       - name: Rename app identity for side-by-side install
         shell: bash
         run: |
@@ -106,82 +129,6 @@ jobs:
             exit 1
           fi
 
-      - name: Download bundled base models
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fL "https://cnb.build/taocrypt/MicMask/-/git/raw/main/models.json" -o models.json
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          import subprocess
-          import sys
-
-          EXPECTED = {
-              "hubert_dyn8.onnx": 123262434,
-              "rmvpe_q8.onnx": 98579742,
-              "fcpe_q8.onnx": 14787314,
-          }
-          HOST = "https://cnb.build"
-          OUT_DIR = os.path.join("MicMask-2.1.3", "model_assets", "models")
-          os.makedirs(OUT_DIR, exist_ok=True)
-
-          with open("models.json", encoding="utf-8") as f:
-              manifest = json.load(f)
-
-          entries = {}
-          for section in ("base", "pitch"):
-              for entry in manifest.get(section, []):
-                  entries[entry["name"]] = entry
-
-          for name, expected_size in EXPECTED.items():
-              entry = entries.get(name)
-              if entry is None:
-                  print(f"::error::{name} not found in models.json")
-                  sys.exit(1)
-              if entry.get("size") != expected_size:
-                  print(f"::error::{name} manifest size {entry.get('size')} != expected {expected_size}")
-                  sys.exit(1)
-              parts = entry.get("parts") or [entry["url"]]
-              out_path = os.path.join(OUT_DIR, name)
-              print(f"Downloading {name}: {len(parts)} part(s), {expected_size} bytes")
-              with open(out_path, "wb") as out:
-                  for i, part in enumerate(parts):
-                      url = part if part.startswith("http") else HOST + part
-                      tmp = f"/tmp/{name}.part{i}"
-                      subprocess.run(
-                          ["curl", "-fL", "--retry", "3", "--retry-delay", "5", url, "-o", tmp],
-                          check=True,
-                      )
-                      with open(tmp, "rb") as pf:
-                          while True:
-                              chunk = pf.read(1024 * 1024)
-                              if not chunk:
-                                  break
-                              out.write(chunk)
-                      os.remove(tmp)
-              actual_size = os.path.getsize(out_path)
-              print(f"{name}: {actual_size} bytes")
-              if actual_size != expected_size:
-                  print(f"::error::{name} size {actual_size} != expected {expected_size}")
-                  sys.exit(1)
-              expected_sha = entry.get("sha256")
-              if expected_sha:
-                  digest = hashlib.sha256()
-                  with open(out_path, "rb") as f:
-                      while True:
-                          chunk = f.read(1024 * 1024)
-                          if not chunk:
-                              break
-                          digest.update(chunk)
-                  if digest.hexdigest() != expected_sha:
-                      print(f"::error::{name} sha256 {digest.hexdigest()} != manifest {expected_sha}")
-                      sys.exit(1)
-                  print(f"{name}: sha256 OK")
-          PY
-          ls -lh MicMask-2.1.3/model_assets/models/
-
       - name: Build APK
         shell: bash
         run: |
@@ -191,12 +138,12 @@ jobs:
           chmod +x ./gradlew
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           printf 'sdk.dir=%s\nndk.dir=%s/ndk/28.2.13676358\n' "$SDK_DIR" "$SDK_DIR" > local.properties
-          ./gradlew assembleRelease -PbundleModels=true --stacktrace
+          ./gradlew assembleRelease --stacktrace
           release_status=$?
           signed_release="$(find . -path '*outputs/apk/release/*.apk' ! -name '*unsigned*' -type f 2>/dev/null | head -n 1)"
           if [ "$release_status" -ne 0 ] || [ -z "$signed_release" ]; then
             echo "assembleRelease did not produce a signed release APK (exit $release_status); falling back to assembleDebug."
-            ./gradlew assembleDebug -PbundleModels=true --stacktrace
+            ./gradlew assembleDebug --stacktrace
             exit $?
           fi
 
@@ -219,15 +166,15 @@ jobs:
           echo "Using APK: $apk"
           cp "$apk" micmask-anti-delay.apk
           ls -lh micmask-anti-delay.apk
-          if ! unzip -l micmask-anti-delay.apk | grep -q 'assets/models/hubert_dyn8.onnx'; then
-            echo "::error::APK does not contain assets/models/hubert_dyn8.onnx; base models were not bundled."
-            unzip -l micmask-anti-delay.apk | grep -i 'assets/models/' || true
+          if unzip -l micmask-anti-delay.apk | grep -q 'assets/models/'; then
+            echo "::error::APK contains assets/models/; base models must not be bundled in the simple build."
+            unzip -l micmask-anti-delay.apk | grep 'assets/models/' || true
             exit 1
           fi
           apk_size="$(stat -c%s micmask-anti-delay.apk)"
           echo "APK size: $apk_size bytes"
-          if [ "$apk_size" -lt 200000000 ]; then
-            echo "::error::APK size $apk_size bytes is below 200 MB; base models were not bundled."
+          if [ "$apk_size" -gt 60000000 ]; then
+            echo "::error::APK size $apk_size bytes is above 60 MB; the simple build must stay small."
             exit 1
           fi
 
@@ -241,10 +188,10 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anti-delay-v3
-          name: FYVOICE anti-delay v3 (bundled base models)
+          tag_name: anti-delay-v4
+          name: FYVOICE simpel anti-delay v4
           body: |
-            FYVOICE: MicMask v2.1.3 with the anti-delay patch applied and the base models (HuBERT + RMVPE + FCPE) bundled in the APK.
+            FYVOICE simpel: MicMask v2.1.3 with the anti-delay patch and the simple UI (no repository voice list). Small APK; base models are downloaded by the app, not bundled.
             This build uses applicationId com.taocrypt.micmask.anti and the label "FYVOICE", so it installs side by side with the official MicMask app; no uninstall needed.
           files: micmask-anti-delay.apk
           fail_on_unmatched_files: true
