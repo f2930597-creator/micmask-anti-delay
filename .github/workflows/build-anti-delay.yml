@@ -78,28 +78,43 @@ jobs:
             exit 1
           fi
 
-      - name: Apply FYVOICE v6 UI patch
+      # FYVOICE v7 overlay is applied LAST, after the anti-delay patch above,
+      # so its 6 files win on every shared path. InjectorService.kt from
+      # overlay-v7 already includes the anti-delay changes; do not apply the
+      # older overlay again after this step.
+      - name: Apply FYVOICE v7 overlay (last)
         shell: bash
         run: |
           set -euo pipefail
-          V6_BASE="https://raw.githubusercontent.com/arya-12a/rika/micmask-anti-delay/overlay-v6/app/src/main/kotlin/com/taocrypt/micmask"
-          apply_v6() {
+          V7_BASE="https://raw.githubusercontent.com/arya-12a/rika/09f5b1b9e08fbeba8601fee03195c5bd99384f11/overlay-v7/app/src/main/kotlin/com/taocrypt/micmask"
+          apply_v7() {
             local rel="$1"
             local target="MicMask-2.1.3/app/src/main/kotlin/com/taocrypt/micmask/$rel"
             if [ ! -f "$target" ]; then
               echo "::error::Target file not found in MicMask source: $target"
               exit 1
             fi
-            curl -fsSL "$V6_BASE/$rel" -o "/tmp/$(basename "$rel")"
-            if [ ! -s "/tmp/$(basename "$rel")" ]; then
-              echo "::error::Overlay v6 file downloaded empty: $rel"
+            local tmp="/tmp/v7-$(echo "$rel" | tr '/' '-')"
+            curl -fsSL "$V7_BASE/$rel" -o "$tmp"
+            if [ ! -s "$tmp" ]; then
+              echo "::error::Overlay v7 file downloaded empty: $rel"
               exit 1
             fi
-            cp "/tmp/$(basename "$rel")" "$target"
-            echo "Patched (v6) $target"
+            cp "$tmp" "$target"
+            echo "Patched (v7) $target"
           }
-          apply_v6 "MainViewModel.kt"
-          apply_v6 "ui2/V2App.kt"
+          apply_v7 "inject/MicInjector.kt"
+          apply_v7 "inject/InjectorService.kt"
+          apply_v7 "LiveService.kt"
+          apply_v7 "LiveRvc.kt"
+          apply_v7 "MainViewModel.kt"
+          apply_v7 "ui2/V2App.kt"
+          # Marker guard: the v7 local (dengar sendiri) mode must be present
+          # in the patched sources before building.
+          if ! grep -rn 'localMode' MicMask-2.1.3/app/src/main/kotlin/com/taocrypt/micmask; then
+            echo "::error::localMode marker not found after applying overlay-v7"
+            exit 1
+          fi
 
       - name: Rename app identity for side-by-side install
         shell: bash
@@ -188,11 +203,12 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anti-delay-v6
-          name: FYVOICE v6 speaker + preset Cewek
+          tag_name: anti-delay-v7
+          name: FYVOICE v7 dengar sendiri
           body: |
-            FYVOICE v6: MicMask v2.1.3 with the anti-delay patch and the simple UI (no repository voice list), speaker monitor without headset + AEC, Basic Cewek / Cewek Muda presets, smooth profile by default, Shizuku status in Indonesian. Small APK; base models are downloaded by the app, not bundled.
-            This build uses applicationId com.taocrypt.micmask.anti and the label "FYVOICE", so it installs side by side with the official MicMask app; no uninstall needed.
+            FYVOICE v7: MicMask v2.1.3 with the anti-delay patch and the v7 overlay (mode dengar sendiri tanpa Shizuku; Abel/Basic live keluar speaker), speaker + preset Cewek, simple UI (no repository voice list), small APK (no bundled base models).
+
+            This build uses applicationId com.taocrypt.micmask.anti and the label "FYVOICE", so it installs side by side with the original MicMask.
           files: micmask-anti-delay.apk
           fail_on_unmatched_files: true
           overwrite_files: true
